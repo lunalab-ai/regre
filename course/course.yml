@@ -831,6 +831,23 @@ sessions:
   runtime_label: 온라인 R · RStudio
   announcement_guidance:
   - SmartClass의 회귀분석의이해(01) 과제 메뉴에서 과제를 확인하세요.
+- id: w14a
+  date: '2026-11-30'
+  title: 변수선택 ② · 후보를 찾고 최종 모형을 판단하기
+  pages: []
+  labs:
+  - labs/student/w14a/w14a-variable-selection.R
+  - labs/student/w14a/w14a-variable-selection.qmd
+  browser_source: labs/student/w14a/w14a-browser.qmd
+  browser_title: W14A · 후보 탐색과 최종 모형 판단
+  browser_url: https://lunalab-ai.github.io/regre/w14a.html
+  browser_checks:
+  - stopifnot(nobs(selection_fit("forward")$fit) == 22, abs(AIC(selection_fit("forward")$fit)
+    - 79.185863) < .00001, nrow(selection_candidates()) == 32)
+  runtime_label: 온라인 R · RStudio
+  announcement_guidance:
+  - Goodnotes PDF https://raw.githubusercontent.com/lunalab-ai/regre/main/course/handouts/w14a-variable-selection-slides.pdf
+  - 온라인 R https://lunalab-ai.github.io/regre/w14a.html#start-r
 hero: course/notion/week01/assets/hero_regression.png
 supplements:
 - id: week01-lab

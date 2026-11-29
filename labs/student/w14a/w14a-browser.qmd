@@ -1,0 +1,262 @@
+---
+title: "W14A · 후보 탐색과 최종 모형 판단"
+format: html
+---
+
+```{=html}
+<style>
+#quarto-header { display: none !important; }
+body.nav-fixed { padding-top: 0 !important; }
+#w14a-nav { display: block; padding: .35rem 0; margin: 0 0 1rem; border-bottom: 1px solid #cbd5df; font-size: .92rem; line-height: 1.35; }
+#w14a-nav summary { cursor: pointer; }
+#w14a-nav > a { margin-inline-end: .9rem; }
+#w14a-nav details { display: inline-block; vertical-align: top; }
+#w14a-nav details[open] { display: block; margin-top: .25rem; }
+#w14a-nav details p { display: flex; flex-wrap: wrap; gap: .25rem .65rem; margin: .3rem 0 .15rem; }
+#w14a-nav details p a { white-space: nowrap; }
+#r-code { width: 100%; min-height: 19rem; box-sizing: border-box; font: 15px/1.5 Consolas, monospace; padding: .7rem; border: 1px solid #647889; border-radius: .25rem; }
+#r-results { white-space: pre-wrap; overflow-wrap: anywhere; border-left: .2rem solid #136d74; padding: .7rem; }
+.r-controls { display: flex; gap: .5rem; flex-wrap: wrap; margin: .65rem 0; }
+#r-plots canvas { max-width: 100%; height: auto; }
+</style>
+<nav id="w14a-nav" aria-label="차시 내 이동">
+<a href="index.html">실습 홈</a>
+<details>
+<summary>이번 차시 목차</summary>
+<p><a href="#start-r">자료 준비</a> <a href="#search-path">탐색 경로</a> <a href="#residuals">잔차 그림</a> <a href="#r-editor">R 파일 편집</a></p>
+</details>
+</nav>
+<script>
+document.querySelectorAll('#w14a-nav details a').forEach(link => {
+  link.addEventListener('click', () => { link.closest('details').open = false; });
+});
+</script>
+```
+
+[Goodnotes 판서 PDF](https://raw.githubusercontent.com/lunalab-ai/regre/main/course/handouts/w14a-variable-selection-slides.pdf)
+
+## 자료 준비 {#start-r}
+
+광고비 자료의 요약 통계로 22행을 재구성합니다. 회귀계수와 AIC를 재현하는 자료입니다. 아래의 진단 그림은 별도 모의 자료에서 계산합니다. [W13B AIC 복습](https://lunalab-ai.github.io/regre/w13b.html#compare)
+
+첫 셀을 실행해 자료와 함수 `selection_fit()`를 준비하세요.
+
+```{r}
+fields <- c("St", "At", "Pt", "Et", "At.1", "Pt.1")
+means <- c(22.4757913636364, 1.75295727272727, .754545454545455,
+           .493181818181818, 1.79609681818182, .709090909090909)
+centered <- matrix(c(
+  335.450487263659, -6.21691333321818, 21.0676973636364, 9.49185510454545, -10.4977151208045, -2.13067927272728,
+  -6.21691333321818, 3.96785820943636, -1.51410872727273, -.163619909090909, -.522818265290909, -2.20880845454545,
+  21.0676973636364, -1.51410872727273, 4.53454545454545, .0851818181818182, -1.26574018181818, -1.41090909090909,
+  9.49185510454545, -.163619909090909, .0851818181818182, .408477272727273, -.199784377272727, .297363636363636,
+  -10.4977151208045, -.522818265290909, -1.26574018181818, -.199784377272727, 3.52778954927727, -1.50227836363636,
+  -2.13067927272728, -2.20880845454545, -1.41090909090909, .297363636363636, -1.50227836363636, 4.99818181818182
+), 6, 6, byrow = TRUE)
+ad <- as.data.frame(sweep(poly(seq_len(22), length(fields)) %*% chol(centered), 2, means, "+"))
+names(ad) <- fields
+
+# W14A · 같은 22행에서 AIC로 후보를 탐색합니다.
+# W13B의 요약 통계로 재구성한 행입니다. 개별 자료의 잔차 분석에는 쓰지 않습니다.
+candidate_terms <- c("At", "Pt", "Et", "At.1", "Pt.1")
+selection_data <- ad[complete.cases(ad[c("St", candidate_terms)]), c("St", candidate_terms)]
+
+selection_fit <- function(direction, data = selection_data) {
+  # direction: "forward", "backward", "both" 중 하나입니다.
+  # 반환값은 시작 모형, 선택된 모형, step() 경로표입니다.
+  direction <- match.arg(direction, c("forward", "backward", "both"))
+  common <- data[complete.cases(data[c("St", candidate_terms)]), ]
+  lower <- St ~ 1
+  upper <- reformulate(candidate_terms, response = "St")
+  initial <- lm(if (direction == "forward") lower else upper, data = common)
+  result <- step(initial, scope = list(lower = lower, upper = upper),
+                 direction = direction, trace = 0)
+  stopifnot(identical(rownames(model.frame(initial)), rownames(model.frame(result))))
+  list(initial = initial, fit = result, path = result$anova)
+}
+
+selection_candidates <- function(data = selection_data) {
+  # 제외·포함의 모든 조합을 만들어 자료가 같을 때의 AIC를 나란히 봅니다.
+  term_sets <- c(list(character()), unlist(lapply(seq_along(candidate_terms), function(k) {
+    combn(candidate_terms, k, simplify = FALSE)
+  }), recursive = FALSE))
+  values <- lapply(term_sets, function(terms) {
+    model <- lm(reformulate(if (length(terms)) terms else "1", "St"), data = data)
+    data.frame(terms = paste(if (length(terms)) terms else "1", collapse = "+"),
+               n = nobs(model), AIC = AIC(model))
+  })
+  scores <- do.call(rbind, values)
+  scores[order(scores$AIC), ]
+}
+
+```
+
+## 경로 읽기와 방향 바꾸기 {#search-path}
+
+슬라이드 12–13. 첫 표의 `<none>`을 확인하세요. `direction`을 한 번씩 바꾸어 현재 모형과 바뀐 항을 비교하세요. 경로표의 AIC와 최종 `AIC()`는 서로 다른 척도이므로 각 표 안에서 읽습니다.
+
+```{r}
+# 슬라이드 12. 두 표에서 <none>이 무엇인지 찾으세요.
+lower_fit <- lm(St ~ 1, data = selection_data)
+upper_fit <- lm(reformulate(candidate_terms, "St"), data = selection_data)
+print(add1(lower_fit, scope = formula(upper_fit)))
+print(drop1(upper_fit))
+
+# 슬라이드 13. 먼저 실행한 뒤 아래 "forward"를 "backward" 또는 "both"로 고쳐 보세요.
+direction <- "forward"
+search <- selection_fit(direction)
+print(search$path[, c("Step", "AIC")])
+print(formula(search$fit))
+cat("최종 AIC():", AIC(search$fit), "\n")
+cat("서로 같은 행:", nobs(search$initial) == nobs(search$fit), "\n")
+```
+
+## 전체 후보 표와 잔차 {#residuals}
+
+슬라이드 15–17. 식이 32개인지 확인하고 가장 작은 두 점수의 차이를 읽으세요. 그림의 가로축과 세로축, 잔차가 퍼지는 형태를 설명하세요.
+
+```{r}
+selection_residuals <- function() {
+  # 탐색과는 별개의 모의 자료를 적합해 잔차를 읽습니다.
+  set.seed(582)
+  x <- seq(-1, 1, length.out = 44)
+  curved <- lm((4 + 3 * x + 1.7 * x^2 + .12 * rnorm(length(x))) ~ x)
+  fan <- lm((4 + 3 * x + (.10 + .65 * (x + 1)) * rnorm(length(x))) ~ x)
+  list(curved = curved, fan = fan)
+}
+
+plot_selection_residuals <- function(fits = selection_residuals()) {
+  old <- par(mfrow = c(1, 2), mar = c(4, 4, 3, 1))
+  on.exit(par(old))
+  labels <- c("Curvature", "Increasing spread")
+  for (i in seq_along(fits)) {
+    fit <- fits[[i]]
+    plot(fitted(fit), resid(fit), main = labels[i], xlab = "Fitted values",
+         ylab = "Residuals", pch = 19, col = "#136D74")
+    abline(h = 0, lty = 2, col = "#A24E28")
+  }
+}
+
+# 슬라이드 15. 전체 후보에서 1위와 2위의 차이를 읽으세요.
+candidate_scores <- selection_candidates()
+print(head(candidate_scores, 4))
+plot_selection_residuals()
+```
+
+## R 파일 편집 {#r-editor}
+
+슬라이드 20. SmartClass에서 받은 .R 파일을 여기에서 열고, 편집·실행 후 같은 내용을 다운로드할 수 있습니다.
+
+```{=html}
+<section class="r-editor" aria-label="R 파일 편집기">
+<label for="r-file"><strong>R 파일 불러오기</strong></label>
+<input id="r-file" type="file" accept=".R,.r,text/plain">
+<p>과제에서 받은 .R 파일을 선택하거나 코드를 여기에 붙여넣으세요. 입력한 내용과 파일은 이 브라우저에서만 처리합니다.</p>
+<label for="r-code"><strong>R 코드</strong></label>
+<textarea id="r-code" spellcheck="false" autocomplete="off" autocapitalize="off"># 편집기 확인용
+x &lt;- c(2, 5, 9)
+print(mean(x))
+</textarea>
+<div class="r-controls">
+<button id="r-run" type="button">편집 코드 실행</button>
+<button id="r-download" type="button">현재 R 코드 다운로드</button>
+<button id="r-restart" type="button">R 세션 다시 시작</button>
+</div>
+<pre id="r-results" aria-live="polite">실행하면 여기에 결과가 나타납니다.</pre>
+<div id="r-plots"></div>
+</section>
+<script>
+(() => {
+  const filePicker = document.getElementById("r-file");
+  const editor = document.getElementById("r-code");
+  const run = document.getElementById("r-run");
+  const output = document.getElementById("r-results");
+  const plots = document.getElementById("r-plots");
+  const key = "regre-w14a-editor-v1";
+  const filenameKey = key + "-filename";
+  let filename = "w14a-practice.R";
+  const save = () => {
+    try {
+      localStorage.setItem(key, editor.value);
+      localStorage.setItem(filenameKey, filename);
+    } catch (error) {
+      output.textContent = "이 브라우저에 임시 저장할 수 없습니다. 작업이 끝나면 파일을 다운로드하세요.";
+    }
+  };
+  try {
+    const saved = localStorage.getItem(key);
+    if (saved !== null) editor.value = saved;
+    filename = localStorage.getItem(filenameKey) || filename;
+  } catch {}
+  editor.addEventListener("input", save);
+  filePicker.addEventListener("change", async () => {
+    const file = filePicker.files[0];
+    if (!file) return;
+    if (!/\.r$/i.test(file.name) || file.size > 200000) {
+      output.textContent = "200 KB 이하의 .R 파일을 선택하세요.";
+      return;
+    }
+    try {
+      const decoder = new TextDecoder("utf-8", { fatal: true });
+      editor.value = decoder.decode(await file.arrayBuffer());
+      filename = file.name;
+      save();
+      output.textContent = filename + "을 불러왔습니다. 지정된 줄을 고치고 실행하세요.";
+    } catch {
+      output.textContent = "UTF-8 R 파일을 불러오거나 코드 내용을 편집기에 붙여넣으세요.";
+    }
+  });
+  document.getElementById("r-download").addEventListener("click", () => {
+    const url = URL.createObjectURL(new Blob([editor.value], { type: "text/plain;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  });
+  document.getElementById("r-restart").addEventListener("click", () => {
+    save();
+    location.reload();
+  });
+  run.addEventListener("click", async () => {
+    run.disabled = true;
+    output.textContent = "R을 준비하고 있습니다…";
+    plots.replaceChildren();
+    let shelter;
+    try {
+      for (let wait = 0; !window.courseR && wait < 240; wait++) {
+        await new Promise(resolve => setTimeout(resolve, 250));
+      }
+      if (!window.courseR) throw new Error("R이 아직 열리지 않았습니다. 인터넷 연결을 확인하고 다시 실행하세요.");
+      shelter = await new window.courseR.Shelter();
+      const expression = "eval(parse(text = " + JSON.stringify(editor.value) +
+        "), envir = new.env(parent = globalenv()))";
+      const captured = await shelter.captureR(expression, { captureGraphics: { width: 680, height: 390 } });
+      const messages = captured.output.filter(item => item.type === "stdout" || item.type === "stderr");
+      output.textContent = messages.map(item => item.data).join("\n") || "실행했습니다.";
+      for (const image of captured.images) {
+        const canvas = document.createElement("canvas");
+        canvas.width = image.width;
+        canvas.height = image.height;
+        canvas.setAttribute("role", "img");
+        canvas.setAttribute("aria-label", "실행 결과의 R 그래프");
+        canvas.getContext("2d").drawImage(image, 0, 0);
+        plots.append(canvas);
+        image.close();
+      }
+    } catch (error) {
+      output.textContent = String(error.message || error);
+    } finally {
+      if (shelter) await shelter.purge();
+      run.disabled = false;
+    }
+  });
+})();
+</script>
+```
+
+## 참고
+
+[공식 R 단계적 탐색 문서](https://stat.ethz.ch/R-manual/R-devel/library/stats/html/step.html) · [W12B 잔차 복습](https://lunalab-ai.github.io/regre/w12b.html)
