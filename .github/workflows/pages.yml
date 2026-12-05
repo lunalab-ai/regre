@@ -40,6 +40,10 @@ jobs:
           python scripts/check_public_release.py .
       - name: Build browser lessons and app
         run: python scripts/browser_labs.py render
+      - name: Restore the reviewed W15A WebR bundle
+        run: |
+          echo 'fc12413b7fc4d5e41968c560f3c71bc91ec3ac495a64aed32a04e400f1ac92bb  labs/student/w15a/webr-runtime-0.6.0.zip' | sha256sum --check
+          python -m zipfile -e labs/student/w15a/webr-runtime-0.6.0.zip browser/_site
       - name: Execute browser R and editor tests
         run: python scripts/browser_labs.py check
       - uses: actions/upload-artifact@v4

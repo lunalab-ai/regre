@@ -867,7 +867,7 @@ browser:
   static_pages:
   - title: W15A 기말고사 대비 · 중간고사 이후 R 실습과 퀴즈 (W09B–W14A)
     source: labs/student/w15a/regression-post-midterm-r-practice.html
-    sha256: 4dd979d6a4f1915519d3f36867ecdadc6c93fef61e03690756d0800359822aaa
+    sha256: 55ad0dd3c5115776122b2636e3883ed5cbdcdbea83954605cd8776a740b1f686
   shiny_apps:
   - id: week01
     source: labs/student/week01/app/app.R
