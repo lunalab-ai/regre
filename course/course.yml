@@ -864,6 +864,10 @@ browser:
   quarto_live_tag: v0.2.0
   webr_url: https://webr.r-wasm.org/v0.6.0/
   shinylive_assets: 0.10.12
+  static_pages:
+  - title: W15A 기말고사 대비 · 중간고사 이후 R 실습과 퀴즈 (W09B–W14A)
+    source: labs/student/w15a/regression-post-midterm-r-practice.html
+    sha256: 9d6eedd58a49d28f670cf8960c6fbe42ae326c261aef2f47111dff3f116cd170
   shiny_apps:
   - id: week01
     source: labs/student/week01/app/app.R

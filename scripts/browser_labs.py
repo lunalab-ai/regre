@@ -88,6 +88,19 @@ def generate(root=ROOT):
     entries = lessons(root, config)
     manifest = {'pages': [], 'source_sha256': {}, 'quarto_live_tag': settings['quarto_live_tag'],
                 'quarto_live_reset_patch': 'remove-null-on-reset-v1', 'webr': settings['webr_url']}
+    static_pages = []
+    reserved = {'index.html', *(s['id'] + '.html' for s, _ in entries)}
+    for entry in settings.get('static_pages', []):
+        source = student_path(root, entry['source'])
+        if not re.fullmatch(r'[a-z0-9][a-z0-9-]*\.html', source.name) or source.name in reserved:
+            raise ValueError('Conflicting or invalid static page name: ' + source.name)
+        if digest(source) != entry['sha256']:
+            raise ValueError('Static page differs from its reviewed bytes: ' + entry['source'])
+        reserved.add(source.name)
+        static_pages.append({**entry, 'href': source.name})
+        manifest['source_sha256'][entry['source']] = entry['sha256']
+    if static_pages:
+        manifest['static_pages'] = static_pages
     navbar = [{'text': '실습 홈', 'href': 'index.qmd'}]
     for s, rel in entries:
         s['browser_url'] = settings['url'].rstrip('/') + '/' + s['id'] + '.html'
@@ -133,7 +146,10 @@ def generate(root=ROOT):
                'lang': 'ko', 'engine': 'knitr', 'format': {'live-html': {'toc': True, 'embed-resources': False,
                'css': 'course.css', 'include-after-body': 'course.js.html', 'webr': {'engine-url': settings['webr_url']}}}}
     write(browser / '_quarto.yml', yaml.safe_dump(project, allow_unicode=True, sort_keys=False))
-    write(browser / 'index.qmd', '---\ntitle: "회귀분석 · 온라인 R 실습"\n---\n\n설치 없이 코드를 수정하고 실행합니다. 각 차시를 열고 로딩 완료 후 **Run Code**를 누르세요.\n\n' + '\n'.join(f'- [{p["title"]}]({p["id"]}.qmd)' for p in manifest['pages']) + '\n\n[강의자료·PDF·다운로드](https://github.com/' + config['repository'] + ')\n')
+    main_links = '\n'.join(f'- [{page["title"]}]({page["href"]})' for page in static_pages)
+    lesson_links = '\n'.join(f'- [{page["title"]}]({page["id"]}.qmd)' for page in manifest['pages'])
+    index_body = '\n\n'.join(part for part in (main_links, lesson_links) if part)
+    write(browser / 'index.qmd', '---\ntitle: "회귀분석 · 온라인 R 실습"\n---\n\n설치 없이 코드를 수정하고 실행합니다. 각 차시를 열고 로딩 완료 후 **Run Code**를 누르세요.\n\n' + index_body + '\n\n[강의자료·PDF·다운로드](https://github.com/' + config['repository'] + ')\n')
     write(browser / 'course.css', '.browser-cell{margin:1.5rem 0} .cm-editor{font-size:15px} .btn{margin:0.3rem} .cell-output-display canvas{max-width:100%}\n')
     write(browser / 'course.js.html', '''<script>
 document.addEventListener('DOMContentLoaded', () => {
@@ -206,6 +222,11 @@ def render(root=ROOT):
     if manifest is None: return
     env = os.environ.copy(); env['QUARTO_R'] = str(Path(binary('Rscript')).parent)
     subprocess.run([binary('quarto'), 'render'], cwd=root / 'browser', env=env, check=True)
+    for entry in manifest.get('static_pages', []):
+        target = root / 'browser/_site' / entry['href']
+        shutil.copyfile(student_path(root, entry['source']), target)
+        if digest(target) != entry['sha256']:
+            raise ValueError('Static page copy changed the reviewed bytes: ' + entry['href'])
     config = yaml.safe_load((root / 'course/course.yml').read_text(encoding='utf-8'))
     for app in config['browser'].get('shiny_apps', []):
         original = student_path(root, app['source'])
@@ -242,6 +263,16 @@ def check(root=ROOT, url=None):
     try:
         with sync_playwright() as pw:
             browser = pw.chromium.launch()
+            if manifest.get('static_pages'):
+                home = browser.new_page()
+                home.goto(url, wait_until='domcontentloaded')
+                for entry in manifest['static_pages']:
+                    expect(home.get_by_role('link', name=entry['title'], exact=True)).to_be_visible()
+                    response = home.request.get(url.rstrip('/') + '/' + entry['href'])
+                    if not response.ok or hashlib.sha256(response.body()).hexdigest() != entry['sha256']:
+                        raise ValueError('Static page is missing or differs from its reviewed bytes: ' + entry['href'])
+                    results.append({'static_page': entry['href'], 'sha256': entry['sha256'], 'verified': True})
+                home.close()
             for lesson in manifest['pages']:
                 page = browser.new_page(accept_downloads=True)
                 page.goto(url.rstrip('/') + '/' + lesson['id'] + '.html', wait_until='domcontentloaded')
